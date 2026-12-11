@@ -1,0 +1,239 @@
+import pygame
+import random
+
+pygame.init()
+screen = pygame.display.set_mode((640, 640))
+pygame.display.set_caption("Soup Maker")
+
+# Use convert_alpha() so PNG transparency works properly
+carrot = pygame.image.load(r"Project\cucumber.png").convert_alpha()
+carrot = pygame.transform.rotate(carrot, 0)
+carrot = pygame.transform.scale(carrot, (400, 300))
+
+#base variables
+carrot_pieces = [carrot]
+clock = pygame.time.Clock()
+running = True
+x = 180
+y = 180
+gap = 8 
+cuts = 4
+
+#setting font up for later
+font = pygame.font.Font(None, 36)
+small_font = pygame.font.Font(None, 24)
+state = 'CUTTING'
+
+# put near your other variables at the top
+reset_btn = pygame.Rect(500, 20, 110, 40)
+
+def reset_game():
+    global carrot_pieces, cuts, state
+    carrot_pieces = [carrot]
+    cuts = 4
+    state = "CUTTING"
+
+
+def get_start_x(pieces_list):
+    total_width = 0
+    for i in range(len(pieces_list)):
+        total_width += pieces_list[i].get_width()
+    
+    # add the gaps between pieces
+    if len(pieces_list) > 1:
+        total_width += gap * (len(pieces_list) - 1)
+        
+    # center the whole row inside the 640px window
+    return (640 - total_width) // 2
+
+#func to draw the pieces
+def draw_pieces(pieces_list, text="", text_color=(255, 255, 0), active_range=None, compared_pieces=None):
+    screen.fill((0, 0, 0)) #make the screen blank temporarily
+
+    pygame.draw.rect(screen, (200, 50, 50), reset_btn)
+    btn_text = small_font.render("Reset", True, (255, 255, 255))
+    screen.blit(btn_text, btn_text.get_rect(center=reset_btn.center))
+    
+    if text: #method of adding text to everything
+        text_surface = font.render(text, True, text_color) 
+        screen.blit(text_surface, text_surface.get_rect(center=(320, 100)))
+        
+    draw_x = get_start_x(pieces_list)
+    range_start_x = None
+    range_end_x = None
+    max_height = 0
+
+    for i in range(len(pieces_list)):
+        piece = pieces_list[i]
+        piece_width = piece.get_width()
+        piece_height = piece.get_height()
+        max_height = max(max_height, piece_height)
+        
+        # Track pos of the current merging group
+        if active_range and i == active_range[0]:
+            range_start_x = draw_x
+        if active_range and i == active_range[1]:
+            range_end_x = draw_x + piece_width
+
+        # highlight compared pieces
+        is_comparing = compared_pieces and i in compared_pieces
+        if is_comparing:
+            highlight_rect = pygame.Rect(draw_x - 3, y - 3, piece_width + 6, piece_height + 6)
+            pygame.draw.rect(screen, (255, 255, 0), highlight_rect, 2)
+
+        # Draw the carrot pieces
+        screen.blit(piece, (draw_x, y))
+        
+        # show how wide each piece is underneath it
+        if is_comparing:
+            num_color = (255, 255, 0)
+        else:
+            num_color = (255, 255, 255)
+        width_label = small_font.render(str(piece_width), True, num_color)
+        label_rect = width_label.get_rect(center=(draw_x + piece_width // 2, y + piece_height + 15))
+        screen.blit(width_label, label_rect)
+        
+        draw_x += piece_width + gap
+
+    # Draw a blue line underneath pieces in play
+    if range_start_x is not None and range_end_x is not None:
+        bracket_y = y + max_height + 32
+        pygame.draw.line(screen, (0, 200, 255), (range_start_x, bracket_y), (range_end_x, bracket_y), 3)
+
+    guide_text = small_font.render("Yellow Box = Comparing  |  Blue Line = Active Group", True, (170, 170, 170))
+    screen.blit(guide_text, guide_text.get_rect(center=(320, 580)))
+
+    pygame.display.flip()
+
+#splits the image into pieces
+def split_carrot(pieces, click_pos_x):
+    current_x = get_start_x(pieces)
+    for i in range(len(pieces)):
+        surface = pieces[i]        
+        sprite_width = surface.get_width() #width of the image
+        sprite_height = surface.get_height() #height of the image for the outline and underline
+        
+        if current_x < click_pos_x < current_x + sprite_width: #if the current click is actually on the image
+            local_click = click_pos_x - current_x #then find the local position of that click
+
+            #split the two halfs into different subsurfaces
+            old_half = surface.subsurface((0, 0, local_click, sprite_height)).copy()
+            new_half = surface.subsurface((local_click, 0, sprite_width - local_click, sprite_height)).copy()
+
+            #swap them in for the old piece
+            pieces.pop(i)
+            pieces.insert(i, old_half)
+            pieces.insert(i + 1, new_half)
+            return True
+            
+        current_x += sprite_width + gap
+    return False
+
+#merge sorting func
+def merge_sort_inplace(carrot_list, start, end):
+    if end - start <= 1: #make sure not too short
+        return
+
+    mid = (start + end) // 2 #find midpoint
+    merge_sort_inplace(carrot_list, start, mid) #run merge sort on left side
+    merge_sort_inplace(carrot_list, mid, end)#run merge sort on right side
+    merge_inplace(carrot_list, start, mid, end)#merge the sides together
+
+def merge_inplace(carrot_list, start, mid, end):
+    # Make copies of the two halfs that were sorted
+    left = carrot_list[start:mid]
+    right = carrot_list[mid:end]
+    
+    i = 0
+    j = 0
+    k = start
+
+    while i < len(left) and j < len(right): #dont go over the len of the lists
+        pygame.event.pump()
+        
+        # Show the seperated mini list and highlighted pieces are being sorted
+        draw_pieces(carrot_list, "Merge Sorting...", (0, 200, 255), active_range=(start, end - 1), compared_pieces=(k, mid + j))
+        pygame.time.delay(1000)
+
+        if left[i].get_width() <= right[j].get_width(): #if the left side is smaller, stay the same
+            carrot_list[k] = left[i] 
+            i += 1
+        else:
+            # move left items right to prevent pieces from disappearing
+            for move in range(len(left)-i):
+                carrot_list[k+1+move] = left[i+move]            
+            carrot_list[k] = right[j]
+            j += 1
+            
+        k += 1
+        
+        # Redraw after smaller pieces are put in pos
+        draw_pieces(carrot_list, "Merge Sorting...", (0, 200, 255), active_range=(start, end - 1))
+        pygame.time.delay(450)
+
+    # give leftover pieces a place to go
+    while i < len(left):
+        carrot_list[k] = left[i]
+        i += 1
+        k += 1
+    while j < len(right):
+        carrot_list[k] = right[j]
+        j += 1
+        k += 1
+
+    draw_pieces(carrot_list, "Merge Sorting...", (0, 200, 255), active_range=(start, end - 1))
+    pygame.time.delay(450)
+
+while running:
+    if state == "CUTTING":
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+                
+            if event.type == pygame.MOUSEBUTTONDOWN and cuts >= 0:
+                if event.button == 1:
+                    if split_carrot(carrot_pieces, event.pos[0]):
+                        cuts -= 1
+                        if cuts < 0:
+                            random.shuffle(carrot_pieces)
+                            state = "SHUFFLE"
+                    if reset_btn.collidepoint(event.pos):
+                        reset_game()
+
+        draw_pieces(carrot_pieces, f"{cuts + 1} cuts left", (255, 255, 0))
+        clock.tick(60)
+
+    elif state == "SHUFFLE":
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_SPACE:
+                    state = "SORTING"
+            
+        draw_pieces(carrot_pieces, "Shuffled! (Press Space to SORT)", (255, 165, 0))
+        clock.tick(60)
+        
+
+    elif state == "SORTING":
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+                
+        merge_sort_inplace(carrot_pieces, 0, len(carrot_pieces))
+        state = "DONE"
+
+    elif state == "DONE":
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    if reset_btn.collidepoint(event.pos):
+                        reset_game()
+                
+        draw_pieces(carrot_pieces, "Sorted!", (0, 255, 0))
+        clock.tick(60)
+
+
+pygame.quit()
